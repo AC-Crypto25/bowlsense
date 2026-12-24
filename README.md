@@ -36,3 +36,8 @@ See docs/ACCURACY.md for results.
 
 ## Dependencies
 MediaPipe Tasks Vision (Apache-2.0) and the official Lite pose landmarker model from Google; Mediabunny for WebCodecs decoding. See package lock and source package licenses. The model and WASM are built into the local deployment; no third-party calls from the analysis flow.
+
+## Frame breakdown and release estimate
+Every decoded video sample has a 1-based frame number and presentation timestamp. After analysis, the frame table shows whether the ball is linked to the selected path, and each row opens the exact decoded frame. The release and arrival markers use actual timestamps and the count of decoded frame intervals; constant-rate slow-motion timing uses the actual interval count and confirmed capture FPS when both endpoints match decoded frames.
+
+The release estimate fits the slope of at least four consecutive tracked points within the first 0.12 seconds after release. A fixed, level side-on camera and marked pitch scale are preferred. An explicit uniform-scale assumption can produce a rough estimate using the default or independently measured flight distance and tracked endpoint pixel separation. Behind-view or unscaled clips cannot reliably measure initial along-pitch speed. Results are not 3D instantaneous radar measurements and uncertainty ranges are illustrative.

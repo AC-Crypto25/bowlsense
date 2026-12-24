@@ -8,3 +8,8 @@ test('custom pitch and measured distance',()=>{near(calcSpeed({...base,pitchLeng
 test('invalid inputs refused',()=>{assert.throws(()=>calcSpeed({...base,end:1/60}));assert.throws(()=>calcSpeed({...base,fps:0}));assert.throws(()=>calcSpeed({...base,distance:0}));});
 test('zones and scaled pitch',()=>{assert.equal(lengthZone(1,'pace'),'Yorker');assert.equal(lengthZone(7,'pace'),'Good length');assert.equal(lengthZone(4,'spin'),'Good length');assert.equal(lengthZone(3.5,'pace',10.06),'Good length');});
 test('outside plausible range flagged',()=>assert.equal(calcSpeed({...base,end:.2}).warning,true));
+import {estimateReleaseSpeed} from '../physics.js';
+test('exact decoded frame count for slow motion',()=>{const r=calcSpeed({start:0,end:4,fps:30,slow:true,captureFps:240,decodedFrameCount:124});near(r.kmh,128.9);assert.equal(r.n,124);});
+test('release velocity measures early frames, not total flight',()=>{const frames=Array.from({length:8},(_,i)=>({frame:70+i,t:1+i/60,x:.1+i/60*40/20}));const r=estimateReleaseSpeed({points:frames,release:1,arrival:1.55,mapX:x=>x*20});near(r.kmh,144);assert.equal(r.frameCount,8);});
+test('reject missing release frame and skipped detections',()=>{const points=Array.from({length:8},(_,i)=>({frame:70+i,t:1+i/60,x:.1+i/60*40/20}));assert.equal(estimateReleaseSpeed({points:points.slice(1),release:1,arrival:1.55,mapX:x=>x*20}),null);assert.equal(estimateReleaseSpeed({points:points.filter((_,i)=>i!==2),release:1,arrival:1.55,mapX:x=>x*20}),null);});
+test('release velocity with actual capture frame count',()=>{const points=Array.from({length:8},(_,i)=>({frame:100+i,t:2+i/30,x:.1+i/240*40/20}));const r=estimateReleaseSpeed({points,release:2,arrival:6,slowFactor:8,captureFps:240,mapX:x=>x*20});near(r.kmh,144);});
