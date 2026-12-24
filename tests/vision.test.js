@@ -8,3 +8,22 @@ test('side-on projective calibration',()=>{const L=20.12,s=[0,1.22,L-1.22,L],poi
 test('behind ground homography',()=>{const p=[{x:.2,y:.9},{x:.8,y:.9},{x:.4,y:.2},{x:.6,y:.2}],L=20.12,c=groundCalibration(p,L);near(c.map(p[0]).s,1.22);near(c.map(p[3]).s,L-1.22);near(c.map(p[3]).w,1.525);assert.throws(()=>groundCalibration([p[0],p[3],p[2],p[1]],L));});
 test('turn sign and rounding',()=>assert.equal(roughTurn({s:1,w:0},{s:11,w:0},{s:19,w:.21}),20));
 test('pose angles and missing values',()=>{assert.equal(angle({x:0,y:0},{x:0,y:1},{x:1,y:1}),90);assert.equal(poseMetrics(Array(33).fill({x:0,y:0,visibility:0})).frontKnee,null);});
+import {findDelivery} from '../vision-math.js';
+function syntheticPeople(){
+ const person=(x,y,h,wrist)=>{const p=Array.from({length:33},(_,i)=>({x:x+(i%2?.01:-.01),y:y+(i%5)*h/4,visibility:1}));p[12]={x,y:y+h*.25,visibility:1};p[16]={...wrist,visibility:1};return p;};
+ return [person(.13,.23,.38,{x:.17,y:.22}),person(.78,.3,.16,{x:.77,y:.40})];
+}
+test('automatic wrist-to-visible-receiver detection',()=>{
+ const people=syntheticPeople(),frames=Array.from({length:32},(_,i)=>({t:i/60,points:[{x:.17+i*.02,y:.22+i*.005,score:1}]}));
+ const poses=frames.filter((_,i)=>i%5===0).map(f=>({t:f.t,people}));
+ const r=findDelivery(frames,poses,{arm:'right',view:'side'});assert.ok(r);assert.ok(r.releaseTime<=.05);assert.ok(r.arrivalTime>.4);assert.equal(r.arrivalEvidence,'visible batter zone');
+});
+test('reject unanchored motion and missing receiving zone',()=>{
+ const frames=Array.from({length:32},(_,i)=>({t:i/60,points:[{x:.17+i*.02,y:.22+i*.005,score:1}]}));
+ assert.equal(findDelivery(frames,[]),null);
+ assert.equal(findDelivery(frames,[{t:0,people:[syntheticPeople()[0]]}]),null);
+});
+test('reject short path that disappears before arrival',()=>{
+ const people=syntheticPeople(),frames=Array.from({length:32},(_,i)=>({t:i/60,points:i<18?[{x:.17+i*.02,y:.22+i*.005,score:1}]:[]}));
+ assert.equal(findDelivery(frames,frames.map(f=>({t:f.t,people}))),null);
+});

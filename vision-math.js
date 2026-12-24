@@ -26,3 +26,70 @@ export function angle(a,b,c){if(!a||!b||!c)return null;const x=a.x-b.x,y=a.y-b.y
 export function poseMetrics(p,{arm='right',view='side',aspect=1}={}){if(!p)return {};const pt=i=>p[i]&&(p[i].visibility??0)>=.5?{x:p[i].x*aspect,y:p[i].y}:null;const midpoint=(a,b)=>a&&b?{x:(a.x+b.x)/2,y:(a.y+b.y)/2}:null;const sh=midpoint(pt(11),pt(12)),hip=midpoint(pt(23),pt(24)),nose=pt(0),front=arm==='right'?23:24,other=arm==='right'?15:16,wrist=pt(arm==='right'?16:15);
  return {frontKnee:view==='side'?angle(pt(front),pt(front+2),pt(front+4)):null,trunkLean:sh&&hip?Math.round(Math.atan2(Math.abs(sh.x-hip.x),Math.abs(sh.y-hip.y))*180/Math.PI/5)*5:null,headOffset:view==='behind'&&nose&&hip&&pt(11)&&pt(12)?Math.round(Math.abs(nose.x-hip.x)/Math.max(.001,Math.abs(pt(11).x-pt(12).x))*100)/100:null,nonBowlingArm:pt(other)&&sh?pt(other).y<sh.y?'Above shoulders':'Below shoulders':null,releaseVisible:!!wrist};
 }
+
+// Select a trajectory anchored to an observed elevated bowling wrist and a distinct
+// visible receiving person (or a calibrated side-on crease). No "last seen = arrival" shortcut.
+export function findDelivery(frames,poses,{arm='right',view='side',slowFactor=1,creaseX=null}={}){
+ const hand=arm==='left'?15:16,dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+ const visible=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&(p.visibility??1)>=.5;
+ const box=p=>{const v=p.filter(visible);if(v.length<8)return null;const x=v.map(q=>q.x),y=v.map(q=>q.y);const l=Math.min(...x),r=Math.max(...x),top=Math.min(...y),bottom=Math.max(...y);return{l,r,top,bottom,x:(l+r)/2,y:(top+bottom)/2,h:bottom-top};};
+ const times=poses.filter(p=>p.people?.length||p.p).sort((a,b)=>a.t-b.t);
+ let j=0,beam=[],best=null,alternatives=[];
+ for(let i=0;i<frames.length;i++){
+  const f=frames[i];while(j+1<times.length&&Math.abs(times[j+1].t-f.t)<Math.abs(times[j].t-f.t))j++;
+  const pp=times[j],people=pp&&Math.abs(pp.t-f.t)<=.14*slowFactor?(pp.people||[pp.p]):[];
+  const candidates=f.points||[],next=[];
+  for(const c of candidates){
+   // Maintain only the strongest predecessor for each candidate and release seed.
+   let top=null;
+   for(const path of beam){
+    const gap=i-path.i,last=path.path.at(-1),prev=path.path.at(-2),elapsed=(f.t-path.path[0].t)/slowFactor;
+    if(gap<1||gap>6||elapsed>1.85||f.t<=last.t)continue;
+    const dt=f.t-last.t,d=dist(c,last);if(d>.15*gap||d<.0004)continue;
+    const offset={x:c.x-last.x,y:c.y-last.y};
+    let err=0;if(prev){const ratio=dt/(last.t-prev.t);err=Math.hypot(offset.x-(last.x-prev.x)*ratio,offset.y-(last.y-prev.y)*ratio);if(err>.055*gap)continue;}
+    const displacement=(c.x-last.x)*path.dirX+(c.y-last.y)*path.dirY;
+    if(displacement<-.035*gap)continue;
+    const score=path.score+1-Math.min(.85,err*10)-(gap-1)*.25;
+    if(!top||score>top.score)top={...path,i,score,path:[...path.path,{...c,t:f.t}]};
+   }
+   if(top)next.push(top);
+   // Only begin at a high, visible throwing wrist near a candidate; other motion is ignored.
+   for(const person of people){
+    const wrist=person?.[hand],shoulder=person?.[arm==='left'?11:12],b=box(person);
+    if(!b||b.h<.045||!visible(wrist)||!visible(shoulder)||wrist.y>shoulder.y+.025||dist(c,wrist)>Math.max(.012,Math.min(.065,b.h*.24)))continue;
+    let targets=people.filter(p=>p!==person).map(box).filter(Boolean).filter(q=>dist(q,b)>.10&&q.h<Math.max(b.h*1.8,.12));
+    if(view==='side'&&Number.isFinite(creaseX))targets.push({x:creaseX,y:c.y,l:creaseX,r:creaseX,top:0,bottom:1,h:0,crease:true});
+    for(const target of targets){
+      const vx=target.x-c.x,vy=view==='side'?0:target.y-c.y,n=Math.hypot(vx,vy);
+      if(n<.075)continue;
+      next.push({i,startIndex:i,score:1,path:[{...c,t:f.t}],releasePose:person,target,dirX:vx/n,dirY:vy/n,initialDistance:n});
+    }
+   }
+  }
+  beam=[...next,...beam.filter(p=>i-p.i<6&&(f.t-p.path[0].t)/slowFactor<1.85)].sort((a,b)=>b.score-a.score).slice(0,100);
+  for(const p of next){
+   const first=p.path[0],last=p.path.at(-1),elapsed=(last.t-first.t)/slowFactor,n=p.path.length;
+   if(n<6||elapsed<.25||elapsed>1.85)continue;
+   const target=p.target,span=dist(first,last);
+   // Require separation from the wrist and proximity to the known receiver. For a
+   // crease use a crossing; for a person use the visible receiving zone.
+   if(span<Math.max(.06,p.initialDistance*.55))continue;
+   const previous=p.path.at(-2);
+   const hit=target.crease?((previous.x-target.x)*(last.x-target.x)<=0):last.x>=target.l-Math.max(.015,target.h*.20)&&last.x<=target.r+Math.max(.015,target.h*.20)&&last.y>=target.top-.04&&last.y<=target.bottom+.035;
+   if(!hit)continue;
+   // The previous point must still be approaching the receiving zone.
+   if(!target.crease&&(previous.x>=target.l-.015&&previous.x<=target.r+.015&&previous.y>=target.top-.04&&previous.y<=target.bottom+.035))continue;
+   const firstIndex=p.startIndex,lastIndex=i;
+   const actualCoverage=n/Math.max(1,lastIndex-firstIndex+1);if(actualCoverage<.50)continue;
+   const score=actualCoverage*3+Math.min(2,n/10)+Math.min(1,span/.15);
+   const result={path:p.path,coverage:actualCoverage,confidence:'medium',releaseTime:first.t,arrivalTime:last.t,releasePoint:first,arrivalPoint:last,releasePose:p.releasePose,arrivalEvidence:target.crease?'calibrated crease crossing':'visible batter zone',score};
+   if(!best||score>best.score){if(best)alternatives.push(best);best=result;}else alternatives.push(result);
+   // Keep memory bounded on cluttered footage.
+   if(alternatives.length>20)alternatives.sort((a,b)=>b.score-a.score).splice(20);
+  }
+ }
+ if(!best)return null;
+ const distinct=alternatives.some(p=>Math.abs(p.releaseTime-best.releaseTime)>.45*slowFactor&&p.score>=best.score-.4);
+ return distinct?{...best,confidence:'low',ambiguous:true}:best;
+}
