@@ -1,0 +1,2 @@
+# Ball model experiment
+`python -m pip install torch numpy onnx onnxscript` and `python ml/train.py` trains a small three-frame U-Net-style heatmap model and exports ONNX. Inputs are generated synthetic frames, not real cricket clips. Hold out whole real clips before making any model selection or usage claims. The script is experimental, not trained in this release, and the browser continues to use the motion detector. A realistic real-data labeling/evaluation pipeline remains future work.

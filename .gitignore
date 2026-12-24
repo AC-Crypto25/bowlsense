@@ -1,0 +1,13 @@
+node_modules/
+*.mp4
+*.mov
+*.webm
+ml/data/
+.env*
+.DS_Store
+dist/
+models/
+ml/output/
+__pycache__/
+.openai/*
+!.openai/hosting.json

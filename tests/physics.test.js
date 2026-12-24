@@ -1,0 +1,10 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';import {calcSpeed,lengthZone} from '../physics.js';
+const near=(a,b,t=.1)=>assert.ok(Math.abs(a-b)<t,`${a} != ${b}`);
+const base={start:0,end:31/60,fps:60};
+test('31-frame example',()=>{const r=calcSpeed(base);near(r.elapsed,.5167,.0001);near(r.kmh,128.9);near(r.mph,80.1);near(r.low,121.5);near(r.high,136.8);});
+test('uniform 240-to-30 slow-motion',()=>{const r=calcSpeed({start:0,end:124/30,fps:30,slow:true,captureFps:240});near(r.kmh,128.9);});
+test('uneven timestamp difference',()=>near(calcSpeed({start:1.003,end:1.509,fps:60}).elapsed,.506,.00001));
+test('custom pitch and measured distance',()=>{near(calcSpeed({...base,pitchLength:18}).d,16.38);near(calcSpeed({...base,distance:17}).d,17);});
+test('invalid inputs refused',()=>{assert.throws(()=>calcSpeed({...base,end:1/60}));assert.throws(()=>calcSpeed({...base,fps:0}));assert.throws(()=>calcSpeed({...base,distance:0}));});
+test('zones and scaled pitch',()=>{assert.equal(lengthZone(1,'pace'),'Yorker');assert.equal(lengthZone(7,'pace'),'Good length');assert.equal(lengthZone(4,'spin'),'Good length');assert.equal(lengthZone(3.5,'pace',10.06),'Good length');});
+test('outside plausible range flagged',()=>assert.equal(calcSpeed({...base,end:.2}).warning,true));
